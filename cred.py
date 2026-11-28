@@ -1148,7 +1148,7 @@ def cmd_maintain(args) -> int:
 
 def _ssh_read(ssh_base: list, target: str, path: str) -> str:
     result = subprocess.run(ssh_base + [target, "cat %s 2>/dev/null || true" % path],
-                            capture_output=True, text=True, timeout=20)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
     return result.stdout
 
 
@@ -1223,9 +1223,12 @@ def cmd_ssh_sync(args) -> int:
                 print("[%s] merge: %s（%d 行）"
                       % (name, ",".join(changed) or "无变化", len(merged.splitlines())))
             else:
+                if local_text == remote_text:
+                    print("[%s] 无变化" % name)
+                    continue
                 stat = subprocess.run(
                     ssh_base + [target, "stat -c %%Y %s 2>/dev/null || echo 0" % remote],
-                    capture_output=True, text=True, timeout=20,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
                 )
                 remote_mtime = int((stat.stdout or "0").strip() or 0)
                 local_mtime = int(local.stat().st_mtime) if local.is_file() else 0
