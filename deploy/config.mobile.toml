@@ -1,0 +1,55 @@
+# cred 站点配置（手机端只读；不配 secrets，不执行 pull）
+[general]
+cookiecloud_url = "http://127.0.0.1:8088"
+default_format = "raw"
+
+[site.bilibili]
+kind = "cookie"
+aliases = ["bili", "b站", "哔哩哔哩"]
+domains = ["bilibili.com"]
+required = ["SESSDATA", "bili_jct"]
+
+[site.xiaohongshu]
+kind = "cookie"
+aliases = ["xhs", "小红书"]
+domains = ["xiaohongshu.com"]
+required = ["web_session"]
+
+[site.tiktok]
+kind = "cookie"
+aliases = ["tt", "tiktok"]
+domains = ["tiktok.com"]
+required = ["sessionid"]
+
+[site.douyin]
+kind = "cookie"
+aliases = ["dy", "抖音"]
+domains = ["douyin.com"]
+required = ["sessionid"]
+
+[site.dlsite]
+kind = "cookie"
+aliases = ["dls", "dlsite"]
+domains = ["dlsite.com"]
+required = []
+
+[site.youtube]
+kind = "cookie"
+aliases = ["yt", "油管"]
+domains = ["youtube.com", "google.com"]
+required = ["SID", "HSID"]
+
+[site.tg_bot]
+kind = "bot_token"
+aliases = ["tg", "telegram-bot"]
+source = "manual"
+
+[site.deepseek]
+kind = "api_key"
+aliases = ["ds", "deepseek-api"]
+source = "manual"
+
+[site.alist]
+kind = "basic_auth"
+aliases = ["al"]
+source = "manual"
