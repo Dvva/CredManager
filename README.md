@@ -33,6 +33,31 @@ cred export youtube --format netscape > yt-cookies.txt
 
 Windows 上 `cred` 有三个入口（Git Bash / cmd / PowerShell），手机端由 `deploy/cred-termux.sh` 包装。
 
+## 内置站点
+
+| 站点 | 键名 / 别名 | 类型 | 输出 |
+|---|---|---|---|
+| 哔哩哔哩 | `bilibili` / `bili`、`b站` | Cookie | `cookie.txt`、`yt-cookies.txt` |
+| 小红书 | `xiaohongshu` / `xhs` | Cookie | `yt-cookies.txt` |
+| TikTok | `tiktok` / `tt` | Cookie | `yt-cookies.txt` |
+| 抖音 | `douyin` / `dy` | Cookie | `yt-cookies.txt` |
+| DLsite | `dlsite` / `dls` | Cookie | `cookie.txt` |
+| YouTube | `youtube` / `yt` | Cookie | `yt-cookies.txt` |
+| Patreon | `patreon` / `pat` | Cookie | `yt-cookies.txt` |
+| Pixiv | `pixiv` / `px`、`p站` | Cookie | `cookie.txt`、`yt-cookies.txt` |
+| mora | `mora` | Cookie | `cookie.txt` |
+| 手办维基 (Hpoi) | `hpoi` / `手办维基` | Cookie | `cookie.txt` |
+| MyFigureCollection | `mfc` / `myfigurecollection` | Cookie | `cookie.txt` |
+| Z-Library | `zlib` / `zlibrary`、`z-lib` | Cookie | `cookie.txt` |
+| Telegram Bot | `tg_bot` / `tg` | Bot Token | 手动录入 |
+| DeepSeek | `deepseek` / `ds` | API Key | 手动录入 |
+| AList | `alist` / `al` | Basic Auth | 手动录入 |
+
+Cookie 站点定义在 `cred init` 生成的 `config.toml` 里，新增站点照着写一段 `[site.xxx]` 即可；
+手动类（Token / API Key）用 `cred set <site> --stdin` 录入。
+`domains` 决定从 CookieCloud 里挑哪些域的 Cookie，`required` 是必须存在的字段名（用于判断是否掉登录）。
+Z-Library 的域名经常更换，按 Edge 里当前登录的域名补进 `domains`。
+
 ## 常用命令
 
 | 命令 | 作用 |

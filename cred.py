@@ -120,6 +120,15 @@ def normalize(name: str) -> str:
 # ---------- 配置 ----------
 
 class Config:
+    """读取 ~/.config/cred 下的配置，并提供站点解析、值文件、hosts 等只读视图。
+
+    目录约定：
+        config.toml   站点定义与输出规则（不含秘密）
+        secrets.toml  CookieCloud 的 uuid / password、TG 通知 token
+        hosts.toml    接收端设备（也可拆成 hosts/*.toml）
+        sites/<站>/   每个站点的值（cookie.txt / token.txt）与 meta.json
+    """
+
     def __init__(self, home: Path | None = None):
         self.home = home or cred_home()
         self.config = load_toml(self.home / "config.toml")
@@ -296,6 +305,10 @@ def domain_match(cookie_domain: str, domains: list) -> bool:
 
 
 def pick_cookies(cookie_data: dict, domains: list) -> list:
+    """从 CookieCloud 的 cookie_data（按域名分组）里挑出属于本站点的条目。
+
+    domains 为空表示不过滤；同名 cookie 保留最后一条（新值覆盖旧值）。
+    """
     picked = []
     for _dom, items in (cookie_data or {}).items():
         for item in items:
@@ -313,6 +326,7 @@ def cookie_string(cookies: list) -> str:
 
 
 def fmt_netscape(cookies: list, domains: list) -> str:
+    """生成 yt-dlp / curl 能直接吃的 Netscape Cookie 文件（7 列制表符分隔）。"""
     lines = ["# Netscape HTTP Cookie File", "# 由 cred 生成，请勿手改"]
     default_domain = "." + str(domains[0]).lstrip(".") if domains else ""
     for c in cookies:
@@ -326,6 +340,10 @@ def fmt_netscape(cookies: list, domains: list) -> str:
 
 
 def fmt_value(value: str, kind: str, fmt: str, cookies: list = None, domains: list = None) -> str:
+    """把站点值渲染成输出格式：raw / header / netscape / json / env。
+
+    netscape 需要 cookies（来自 pull）；其他格式只依赖字符串值本身。
+    """
     fmt = (fmt or "raw").lower()
     if fmt == "raw":
         return value
@@ -346,6 +364,11 @@ def fmt_value(value: str, kind: str, fmt: str, cookies: list = None, domains: li
 # ---------- 拉取 ----------
 
 def pull_site(cfg: Config, name: str, dry_run: bool = False) -> dict:
+    """从 CookieCloud 拉取一个站点：解密 → 按 domains 过滤 → 校验 required → 落盘。
+
+    dry_run=True 只做校验不写文件。返回 {site, value, cookies, meta}。
+    校验失败时抛 CredError（EXIT_STALE 表示字段缺失，EXIT_NEEDS_LOGIN 表示没登录）。
+    """
     site = cfg.resolve(name)
     conf = cfg.sites[site]
     if conf.get("kind", "cookie") != "cookie":
@@ -393,6 +416,10 @@ def pull_site(cfg: Config, name: str, dry_run: bool = False) -> dict:
 # ---------- 输出（standalone / patch / template） ----------
 
 def apply_outputs(cfg: Config, name: str, value: str, cookies: list = None, meta: dict = None) -> list:
+    """按站点配置执行全部 outputs（standalone / patch / template / env），并写镜像文件。
+
+    返回写过的路径或 env:KEY，供命令层打印。
+    """
     site = cfg.resolve(name)
     conf = cfg.sites[site]
     domains = conf.get("domains", []) or []
@@ -454,6 +481,10 @@ def apply_outputs(cfg: Config, name: str, value: str, cookies: list = None, meta
 
 
 def patch_file(path: Path, fmt: str, key: str, value: str) -> None:
+    """就地改已有配置里的一个字段，支持 env / json / jsonc / ini / toml / regex。
+
+    jsonc（带 // 注释的 JSON，如 PotPlayer 配置）只做正则替换，保持原文件格式。
+    """
     fmt = (fmt or "env").lower()
     if not path.exists():
         raise CredError("patch 目标不存在：%s" % path, EXIT_CONFIG)
@@ -519,6 +550,10 @@ def remote_client(cfg: Config, host: dict) -> tuple:
 
 
 def sync_host(cfg: Config, host_name: str, host: dict, sites: list, dry_run: bool = False) -> dict:
+    """把一个设备的站点文件推过去：先传 .part、远端校验 sha256 再原子 mv。
+
+    只推成品文件；meta.json 和 .bak-* 备份不同步。
+    """
     scp_base, ssh_base, target, remote_home = remote_client(cfg, host)
     result = {"host": host_name, "ok": [], "failed": [], "skipped": []}
 
@@ -728,6 +763,83 @@ mode = "standalone"
 path = "~/.config/cred/sites/youtube/yt-cookies.txt"
 format = "netscape"
 
+# ---------- Patreon（yt-dlp 下载会员内容） ----------
+[site.patreon]
+kind = "cookie"
+aliases = ["pat", "patreon"]
+domains = ["patreon.com"]
+required = ["session_id"]
+
+[[site.patreon.outputs]]
+mode = "standalone"
+path = "~/.config/cred/sites/patreon/yt-cookies.txt"
+format = "netscape"
+
+# ---------- Pixiv ----------
+[site.pixiv]
+kind = "cookie"
+aliases = ["px", "p站"]
+domains = ["pixiv.net"]
+required = ["PHPSESSID"]
+
+[[site.pixiv.outputs]]
+mode = "standalone"
+path = "~/.config/cred/sites/pixiv/cookie.txt"
+format = "raw"
+
+[[site.pixiv.outputs]]
+mode = "standalone"
+path = "~/.config/cred/sites/pixiv/yt-cookies.txt"
+format = "netscape"
+
+# ---------- mora（mora.jp 音乐商店） ----------
+[site.mora]
+kind = "cookie"
+aliases = ["mora"]
+domains = ["mora.jp"]
+required = []
+
+[[site.mora.outputs]]
+mode = "standalone"
+path = "~/.config/cred/sites/mora/cookie.txt"
+format = "raw"
+
+# ---------- 手办维基 Hpoi ----------
+[site.hpoi]
+kind = "cookie"
+aliases = ["手办维基", "hpoi"]
+domains = ["hpoi.net"]
+required = []
+
+[[site.hpoi.outputs]]
+mode = "standalone"
+path = "~/.config/cred/sites/hpoi/cookie.txt"
+format = "raw"
+
+# ---------- MyFigureCollection ----------
+[site.mfc]
+kind = "cookie"
+aliases = ["mfc", "myfigurecollection"]
+domains = ["myfigurecollection.net"]
+required = []
+
+[[site.mfc.outputs]]
+mode = "standalone"
+path = "~/.config/cred/sites/mfc/cookie.txt"
+format = "raw"
+
+# ---------- Z-Library（域名常变，以当前能登录的域名为准） ----------
+[site.zlib]
+kind = "cookie"
+aliases = ["zlibrary", "z-lib"]
+domains = ["z-lib.io", "z-lib.gs", "z-lib.fm", "singlelogin.re", "singlelogin.se", "1lib.sk"]
+required = []
+
+[[site.zlib.outputs]]
+mode = "standalone"
+path = "~/.config/cred/sites/zlib/cookie.txt"
+format = "raw"
+
 [site.tg_bot]
 kind = "bot_token"
 aliases = ["tg", "telegram-bot"]
@@ -902,6 +1014,7 @@ def cmd_copy(args) -> int:
 
 
 def cmd_export(args) -> int:
+    """导出为 raw / header / netscape / json / env 格式到标准输出，供管道使用。"""
     cfg = Config()
     name = cfg.resolve(args.site)
     value = cfg.read_value(name)
@@ -954,6 +1067,7 @@ def cmd_import(args) -> int:
 
 
 def cmd_pull(args) -> int:
+    """拉取单个站点或全部 Cookie 站点；任一站点失败返回 EXIT_STALE。"""
     cfg = Config()
     targets = [cfg.resolve(args.site)] if args.site else [s for s in cfg.sites if cfg.kind(s) == "cookie"]
     if not targets:
@@ -998,6 +1112,7 @@ def cmd_check(args) -> int:
 
 
 def cmd_refresh(args) -> int:
+    """单站点：拉取 → 生成输出 → 推给需要它的接收端。"""
     cfg = Config()
     name = cfg.resolve(args.site)
     result = pull_site(cfg, name)
@@ -1016,6 +1131,7 @@ def cmd_refresh(args) -> int:
 
 
 def cmd_sync(args) -> int:
+    """向接收端推送（--pull 反向拉取；direction="both" 先拉后推）。"""
     cfg = Config()
     hosts = cfg.hosts()
     if not hosts:
@@ -1249,6 +1365,7 @@ def cmd_ssh_sync(args) -> int:
 
 
 def cmd_doctor(args) -> int:
+    """自检：配置/密钥文件、站点数、依赖、CookieCloud 连通性、ssh/scp 是否可用。"""
     cfg = Config()
     print("CRED_HOME      : %s" % cfg.home)
     print("config.toml    : %s" % ("OK" if (cfg.home / "config.toml").is_file() else "缺失"))
