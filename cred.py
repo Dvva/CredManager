@@ -19,29 +19,23 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import getpass
-import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-try:
-    import tomllib
-except ImportError:  # Python < 3.11
-    tomllib = None
-
-# credkit/errors.py 是退出码与异常的单一来源；本地保留同名别名，既有调用方不变。
-from credkit import ai_cli as cred_ai  # noqa: E402
+# 下面这一组 credkit import 同时承担两个作用，**不要因为"看着没用到"就删**：
+#   1) cred.py 内部使用；
+#   2) 兼容 re-export —— tests/smoke.py 等旧调用方会 `import cred` 后直接用
+#      cred.Config / cred.evp_bytes_to_key / cred.fmt_netscape / cred.sha256_text。
+from credkit import ai_cli as cred_ai  # noqa: E402,F401
 from credkit.config import Config  # noqa: E402
 from credkit.notify import notify  # noqa: E402
 from credkit.sync import pull_host, remote_client, sync_host  # noqa: E402
