@@ -42,6 +42,7 @@ except ImportError:  # Python < 3.11
 
 # credkit/errors.py 是退出码与异常的单一来源；本地保留同名别名，既有调用方不变。
 from credkit import ai_cli as cred_ai  # noqa: E402
+from credkit.config import Config  # noqa: E402
 # credkit/paths.py 是路径与文件工具的单一来源；import 进来既供本文件使用，
 # 也让 `import cred` 的旧调用方仍能看到 cred.expand / cred.save_text 等名字。
 from credkit.paths import (  # noqa: E402
@@ -69,113 +70,7 @@ from credkit.errors import (  # noqa: E402
 # 已迁到 credkit/paths.py，此处通过顶部 import 复用，不再重复定义。
 
 # ---------- 配置 ----------
-
-class Config:
-    """读取 ~/.config/cred 下的配置，并提供站点解析、值文件、hosts 等只读视图。
-
-    目录约定：
-        config.toml   站点定义与输出规则（不含秘密）
-        secrets.toml  CookieCloud 的 uuid / password、TG 通知 token
-        hosts.toml    接收端设备（也可拆成 hosts/*.toml）
-        sites/<站>/   每个站点的值（cookie.txt / token.txt）与 meta.json
-    """
-
-    def __init__(self, home: Path | None = None):
-        self.home = home or cred_home()
-        self.config = load_toml(self.home / "config.toml")
-        self.secrets = load_toml(self.home / "secrets.toml")
-        self.sites: dict = self.config.get("site", {}) or {}
-        self._alias = {}
-        for key, conf in self.sites.items():
-            for alias in conf.get("aliases", []) or []:
-                n = normalize(alias)
-                if n in self._alias and self._alias[n] != key:
-                    raise CredError("别名冲突：%s 同时指向 %s 和 %s" % (alias, self._alias[n], key), EXIT_CONFIG)
-                self._alias[n] = key
-
-    # --- 站点 ---
-    def resolve(self, name: str) -> str:
-        n = normalize(name)
-        if name in self.sites:
-            return name
-        for key in self.sites:
-            if normalize(key) == n:
-                return key
-        if n in self._alias:
-            return self._alias[n]
-        raise CredError("未知站点：%s（先 cred list 看看）" % name, EXIT_CONFIG)
-
-    def site(self, name: str) -> dict:
-        return self.sites[self.resolve(name)]
-
-    def kind(self, name: str) -> str:
-        return self.site(name).get("kind", "cookie")
-
-    def required(self, name: str) -> list:
-        return self.site(name).get("required", []) or []
-
-    # --- 路径 ---
-    def site_dir(self, name: str) -> Path:
-        return self.home / "sites" / self.resolve(name)
-
-    def value_file(self, name: str) -> Path:
-        return self.site_dir(name) / ("cookie.txt" if self.kind(name) == "cookie" else "token.txt")
-
-    def meta_file(self, name: str) -> Path:
-        return self.site_dir(name) / "meta.json"
-
-    def read_meta(self, name: str) -> dict:
-        f = self.meta_file(name)
-        if not f.is_file():
-            return {}
-        try:
-            return json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {}
-
-    def write_meta(self, name: str, meta: dict) -> None:
-        save_text(self.meta_file(name), json.dumps(meta, ensure_ascii=False, indent=2) + "\n")
-
-    def read_value(self, name: str) -> str:
-        f = self.value_file(name)
-        if not f.is_file():
-            raise CredError("站点 %s 还没有值，先 cred pull 或 cred set" % name, EXIT_NEEDS_LOGIN)
-        return f.read_text(encoding="utf-8").strip()
-
-    def write_value(self, name: str, value: str, meta: dict | None = None) -> None:
-        save_text(self.value_file(name), value + "\n")
-        base = self.read_meta(name)
-        base.update({"site": self.resolve(name), "kind": self.kind(name), "sha256": sha256_text(value)})
-        if meta:
-            base.update(meta)
-        base.setdefault("updated_at", now_iso())
-        base.setdefault("status", "ok")
-        self.write_meta(name, base)
-
-    # --- CookieCloud ---
-    def cookiecloud_url(self) -> str:
-        return (self.config.get("general", {}) or {}).get("cookiecloud_url", "http://127.0.0.1:8088")
-
-    def cookiecloud_auth(self) -> tuple:
-        sec = self.secrets.get("cookiecloud", {}) or {}
-        uuid_ = str(sec.get("uuid") or "").strip()
-        pw = str(sec.get("password") or "")
-        if not uuid_ or not pw:
-            raise CredError("secrets.toml 缺少 [cookiecloud] uuid/password，先跑 cred init", EXIT_CONFIG)
-        return uuid_, pw
-
-    # --- hosts ---
-    def hosts(self) -> dict:
-        single = self.home / "hosts.toml"
-        folder = self.home / "hosts"
-        if folder.is_dir():
-            if single.is_file():
-                raise CredError("hosts.toml 与 hosts/ 同时存在，只能留一个", EXIT_CONFIG)
-            merged = {}
-            for f in sorted(folder.glob("*.toml")):
-                merged.update(load_toml(f).get("hosts", {}) or {})
-            return merged
-        return (load_toml(single).get("hosts", {}) or {})
+# Config 已迁到 credkit/config.py，此处通过顶部 import 复用。
 
 
 # ---------- CookieCloud 解密 ----------
