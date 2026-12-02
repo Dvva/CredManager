@@ -43,6 +43,15 @@ except ImportError:  # Python < 3.11
 # credkit/errors.py 是退出码与异常的单一来源；本地保留同名别名，既有调用方不变。
 from credkit import ai_cli as cred_ai  # noqa: E402
 from credkit.config import Config  # noqa: E402
+from credkit.cookies import (  # noqa: E402
+    cookie_string,
+    domain_match,
+    fmt_netscape,
+    fmt_value,
+    mask_value,
+    parse_pairs,
+    pick_cookies,
+)
 from credkit.crypto import decrypt_cookiecloud, evp_bytes_to_key  # noqa: E402
 from credkit.http import get_json as http_get_json, post_form as http_post_form  # noqa: E402
 # credkit/paths.py 是路径与文件工具的单一来源；import 进来既供本文件使用，
@@ -83,73 +92,8 @@ from credkit.errors import (  # noqa: E402
 
 
 # ---------- 站点值处理 ----------
-
-def domain_match(cookie_domain: str, domains: list) -> bool:
-    if not domains:
-        return True
-    d = (cookie_domain or "").lstrip(".").lower()
-    for want in domains:
-        w = str(want).lstrip(".").lower()
-        if d == w or d.endswith("." + w):
-            return True
-    return False
-
-
-def pick_cookies(cookie_data: dict, domains: list) -> list:
-    """从 CookieCloud 的 cookie_data（按域名分组）里挑出属于本站点的条目。
-
-    domains 为空表示不过滤；同名 cookie 保留最后一条（新值覆盖旧值）。
-    """
-    picked = []
-    for _dom, items in (cookie_data or {}).items():
-        for item in items:
-            if domain_match(item.get("domain", ""), domains):
-                picked.append(item)
-    # 同名取最后一个（新版覆盖旧版）
-    dedup = {}
-    for item in picked:
-        dedup[item.get("name")] = item
-    return list(dedup.values())
-
-
-def cookie_string(cookies: list) -> str:
-    return "; ".join("%s=%s" % (c.get("name"), c.get("value")) for c in cookies)
-
-
-def fmt_netscape(cookies: list, domains: list) -> str:
-    """生成 yt-dlp / curl 能直接吃的 Netscape Cookie 文件（7 列制表符分隔）。"""
-    lines = ["# Netscape HTTP Cookie File", "# 由 cred 生成，请勿手改"]
-    default_domain = "." + str(domains[0]).lstrip(".") if domains else ""
-    for c in cookies:
-        dom = c.get("domain") or default_domain
-        if not dom.startswith("."):
-            dom = "." + dom
-        secure = "TRUE" if c.get("secure") else "FALSE"
-        exp = int(c.get("expirationDate") or 0)
-        lines.append("\t".join([dom, "TRUE", c.get("path") or "/", secure, str(exp), c.get("name", ""), c.get("value", "")]))
-    return "\n".join(lines) + "\n"
-
-
-def fmt_value(value: str, kind: str, fmt: str, cookies: list = None, domains: list = None) -> str:
-    """把站点值渲染成输出格式：raw / header / netscape / json / env。
-
-    netscape 需要 cookies（来自 pull）；其他格式只依赖字符串值本身。
-    """
-    fmt = (fmt or "raw").lower()
-    if fmt == "raw":
-        return value
-    if fmt == "header":
-        return ("Cookie: " if kind == "cookie" else "Authorization: Bearer ") + value
-    if fmt == "netscape":
-        if kind != "cookie" or not cookies:
-            raise CredError("netscape 格式只适用于 Cookie 站点", EXIT_CONFIG)
-        return fmt_netscape(cookies, domains or [])
-    if fmt == "json":
-        return json.dumps({"kind": kind, "value": value}, ensure_ascii=False)
-    if fmt == "env":
-        key = re.sub(r"[^A-Za-z0-9]", "_", "CRED_" + str(domains[0] if domains else "VALUE")).upper()
-        return 'export %s="%s"' % (key, value.replace('"', '\\"'))
-    raise CredError("不支持的格式：%s" % fmt, EXIT_CONFIG)
+# 已迁到 credkit/cookies.py，domain_match / pick_cookies / cookie_string /
+# fmt_netscape / fmt_value / mask_value 由顶部 import 复用。
 
 
 # ---------- 拉取 ----------
@@ -734,18 +678,7 @@ def cmd_list(args) -> int:
 def cmd_show(args) -> int:
     cfg = Config()
     value = cfg.read_value(args.site)
-    if cfg.kind(args.site) != "cookie":
-        masked = value[:4] + "…" + value[-4:] if len(value) > 8 else "…"
-    else:
-        parts = []
-        for pair in value.split(";"):
-            pair = pair.strip()
-            if "=" not in pair:
-                continue
-            k, v = pair.split("=", 1)
-            parts.append("%s=%s" % (k, v[:4] + "…" if len(v) > 6 else v))
-        masked = "; ".join(parts)
-    print("%s (%s): %s" % (cfg.resolve(args.site), cfg.kind(args.site), masked))
+    print("%s (%s): %s" % (cfg.resolve(args.site), cfg.kind(args.site), mask_value(value, cfg.kind(args.site))))
     return EXIT_OK
 
 
@@ -755,12 +688,10 @@ def cmd_print(args) -> int:
     meta = cfg.read_meta(args.site)
     text = fmt_value(value, cfg.kind(args.site), args.format, None, cfg.sites[cfg.resolve(args.site)].get("domains"))
     if args.field:
-        for pair in value.split(";"):
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                if k.strip() == args.field:
-                    print(v.strip())
-                    return EXIT_OK
+        for name, val in parse_pairs(value):
+            if name == args.field:
+                print(val)
+                return EXIT_OK
         raise CredError("字段不存在：%s" % args.field, EXIT_CONFIG)
     sys.stdout.write(text if text.endswith("\n") else text + "\n")
     return EXIT_OK
@@ -784,12 +715,10 @@ def cmd_copy(args) -> int:
     cfg = Config()
     value = cfg.read_value(args.site)
     if args.field:
-        for pair in value.split(";"):
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                if k.strip() == args.field:
-                    value = v.strip()
-                    break
+        for name, val in parse_pairs(value):
+            if name == args.field:
+                value = val
+                break
     if sys.platform == "win32":
         subprocess.run(["clip"], input=value, text=True, check=False)
     elif shutil.which("termux-clipboard-set"):
@@ -814,11 +743,8 @@ def cmd_export(args) -> int:
         cookies = []
         domains = cfg.sites[name].get("domains", []) or []
         default_dom = "." + domains[0].lstrip(".") if domains else ""
-        for item in value.split(";"):
-            if "=" not in item:
-                continue
-            k, v = item.split("=", 1)
-            cookies.append({"name": k.strip(), "value": v.strip(), "domain": default_dom, "path": "/", "secure": False, "expirationDate": 0})
+        for cname, cvalue in parse_pairs(value):
+            cookies.append({"name": cname, "value": cvalue, "domain": default_dom, "path": "/", "secure": False, "expirationDate": 0})
     sys.stdout.write(fmt_value(value, cfg.kind(name), args.format, cookies, cfg.sites[name].get("domains")))
     return EXIT_OK
 
