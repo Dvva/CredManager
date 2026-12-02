@@ -42,6 +42,19 @@ except ImportError:  # Python < 3.11
 
 # credkit/errors.py 是退出码与异常的单一来源；本地保留同名别名，既有调用方不变。
 from credkit import ai_cli as cred_ai  # noqa: E402
+# credkit/paths.py 是路径与文件工具的单一来源；import 进来既供本文件使用，
+# 也让 `import cred` 的旧调用方仍能看到 cred.expand / cred.save_text 等名字。
+from credkit.paths import (  # noqa: E402
+    chmod_600,
+    cred_home,
+    expand,
+    load_toml,
+    normalize,
+    now_iso,
+    save_text,
+    sha256_text,
+    setup_stdout,
+)
 from credkit.errors import (  # noqa: E402
     EXIT_AI_DENIED,
     EXIT_CONFIG,
@@ -53,65 +66,7 @@ from credkit.errors import (  # noqa: E402
 )
 
 # ---------- 基础工具 ----------
-
-def now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
-
-
-def expand(p: str | os.PathLike) -> Path:
-    return Path(os.path.expanduser(os.path.expandvars(str(p))))
-
-
-def cred_home() -> Path:
-    env = os.environ.get("CRED_HOME")
-    if env:
-        return expand(env)
-    return Path.home() / ".config" / "cred"
-
-
-def setup_stdout() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
-        except Exception:
-            pass
-
-
-def chmod_600(path: Path) -> None:
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
-
-
-def load_toml(path: Path) -> dict:
-    if not path.is_file():
-        return {}
-    if tomllib is None:
-        raise CredError("当前 Python 没有 tomllib，需要 3.11+", EXIT_CONFIG)
-    with path.open("rb") as fh:
-        return tomllib.load(fh)
-
-
-def save_text(path: Path, text: str, backup: bool = True) -> None:
-    """原子写入；默认给旧文件留一份带时间戳的备份。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if backup and path.exists():
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        shutil.copy2(path, path.with_name(path.name + ".bak-" + stamp))
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
-    chmod_600(path)
-
-
-def sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def normalize(name: str) -> str:
-    return name.strip().casefold()
-
+# 已迁到 credkit/paths.py，此处通过顶部 import 复用，不再重复定义。
 
 # ---------- 配置 ----------
 
