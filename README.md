@@ -71,6 +71,22 @@ Z-Library 的域名经常更换，按 Edge 里当前登录的域名补进 `domai
 | `cred ssh-sync --host phone` | 同步 `authorized_keys` / `config` |
 | `cred doctor` | 自检 |
 
+## 给 AI / 自动化测试用（cred ai）
+
+AI 需要带着登录态跑测试，但不该看到凭据内容。`cred ai` 提供三个受控口子：
+
+```bash
+export CRED_AI=1                               # 旧命令（print/get/export/copy…）直接禁用
+cred ai list                                   # 状态 + 指纹，不出值
+cred ai check bilibili                         # 只回答能不能用
+cred ai ensure bilibili                        # 不能用时自动拉一次
+cred ai run bilibili -- python tests/x.py      # 注入凭据执行，输出自动脱敏
+cred ai run bilibili --cookie-file -- yt-dlp --cookies {file} URL
+cred ai file bilibili --format netscape        # 只返回路径，不出内容
+```
+
+完整用法、退出码与**安全边界**见 [docs/AI-使用.md](docs/AI-使用.md)。
+
 ## CookieCloud 服务端
 
 ```bash

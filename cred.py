@@ -40,21 +40,17 @@ try:
 except ImportError:  # Python < 3.11
     tomllib = None
 
-# ---------- 退出码 ----------
-EXIT_OK = 0
-EXIT_STALE = 2
-EXIT_NEEDS_LOGIN = 3
-EXIT_NETWORK = 4
-EXIT_CONFIG = 5
-
-
-class CredError(Exception):
-    """带退出码的业务错误。"""
-
-    def __init__(self, message: str, code: int = EXIT_CONFIG):
-        super().__init__(message)
-        self.code = code
-
+# credkit/errors.py 是退出码与异常的单一来源；本地保留同名别名，既有调用方不变。
+from credkit import ai_cli as cred_ai  # noqa: E402
+from credkit.errors import (  # noqa: E402
+    EXIT_AI_DENIED,
+    EXIT_CONFIG,
+    EXIT_NEEDS_LOGIN,
+    EXIT_NETWORK,
+    EXIT_OK,
+    EXIT_STALE,
+    CredError,
+)
 
 # ---------- 基础工具 ----------
 
@@ -1391,8 +1387,27 @@ def cmd_doctor(args) -> int:
 
 # ---------- 参数 ----------
 
+def cmd_ai(args) -> int:
+    """`cred ai ...` 入口：把凭据以受限方式交给 AI / 自动化测试。"""
+    cfg = Config()
+    return cred_ai.dispatch(args, cfg, refresher=_ai_refresh)
+
+
+def _ai_refresh(name: str) -> dict:
+    """ensure 用：从 CookieCloud 拉一次并落盘，失败时抛 CredError。"""
+    cfg = Config()
+    result = pull_site(cfg, name)
+    apply_outputs(cfg, name, result["value"], result.get("cookies"))
+    return {"site": result["site"], "fields": result["meta"].get("fields")}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cred", description="个人凭据管理 CLI")
+    parser.add_argument(
+        "--ai",
+        action="store_true",
+        help="等同设置 CRED_AI=1：禁止会输出明文的命令，只允许 cred ai 子命令",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("init", help="初始化目录与配置")
@@ -1502,14 +1517,51 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doctor", help="自检")
     p.set_defaults(func=cmd_doctor)
 
+    cred_ai.register(sub, cmd_ai)
+
     return parser
+
+
+def _find_ai_run_separator(raw: list) -> int | None:
+    """定位 `cred ai run ... -- <命令>` 里的 `--`，返回它的下标。
+
+    为什么不用 argparse.REMAINDER 直接收：REMAINDER 从第一个位置参数起就把
+    后续全部吃掉，`--cookie-file` 会被当成命令的一部分。这里手动在 `--` 处切开，
+    `--` 之前交给 argparse，之后原样当作命令。
+    """
+    head = None
+    for index, token in enumerate(raw):
+        if token == "ai" and index + 1 < len(raw) and raw[index + 1] == "run":
+            head = index + 2
+            break
+    if head is None:
+        return None
+    rest = raw[head:]
+    if "--" not in rest:
+        return None
+    return head + rest.index("--")
 
 
 def main(argv=None) -> int:
     setup_stdout()
     parser = build_parser()
-    args = parser.parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    split = _find_ai_run_separator(raw)
+    if split is None:
+        args = parser.parse_args(raw)
+    else:
+        args = parser.parse_args(raw[:split])
+        args.argv = raw[split + 1:]
     try:
+        # AI 模式下把"会输出明文"的旧命令直接挡掉，避免 AI 误打或照抄旧文档。
+        if getattr(args, "ai", False) or cred_ai.ai_mode_enabled():
+            command = args.command if isinstance(args.command, str) else ""
+            if command in cred_ai.AI_BLOCKED_COMMANDS:
+                raise CredError(
+                    "AI 模式（CRED_AI=1）禁止 `cred %s`：它会把明文写到输出或剪贴板。\n"
+                    "请改用：cred ai run / cred ai file / cred ai check" % args.command,
+                    EXIT_AI_DENIED,
+                )
         return args.func(args)
     except CredError as exc:
         sys.stderr.write("cred: %s\n" % exc)

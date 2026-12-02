@@ -109,7 +109,8 @@ def main() -> int:
 
     print("SMOKE_OK")
     print("temp_home =", tmp)
-    print("cookie =", result["value"])
+    # 只打指纹，不打明文：这个测试经常在有日志采集的环境里跑。
+    print("cookie_sha256 =", cred.sha256_text(result["value"])[:8])
     print("netscape_lines =", len(netscape.strip().splitlines()))
     return 0
 
