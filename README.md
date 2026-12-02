@@ -85,7 +85,8 @@ cred ai run bilibili --cookie-file -- yt-dlp --cookies {file} URL
 cred ai file bilibili --format netscape        # 只返回路径，不出内容
 ```
 
-完整用法、退出码与**安全边界**见 [docs/AI-使用.md](docs/AI-使用.md)。
+完整用法、退出码与**安全边界**见 [docs/AI-使用.md](docs/AI-使用.md)，
+模块划分与接口契约见 [docs/模块说明.md](docs/模块说明.md)。
 
 ## CookieCloud 服务端
 

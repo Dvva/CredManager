@@ -33,8 +33,8 @@ AI 一旦照抄旧文档或在调试时误打一条，凭据就进了对话上�
 
 ```text
 站点             类型       状态           过期                     指纹
-bilibili       cookie   ok           2028-01-02T22:02:05    604fe0c0
-deepseek       api_key  ok           -                      bc285055
+bilibili       cookie   ok           2028-01-02T00:00:00    1a2b3c4d
+deepseek       api_key  ok           -                      e5f6a7b8
 pixiv          cookie   empty        -                      -
 ```
 
@@ -44,7 +44,7 @@ pixiv          cookie   empty        -                      -
 
 ```bash
 $ cred ai check bilibili
-ok bilibili sha256=604fe0c0 expires=2028-01-02T22:02:05 status=ok
+ok bilibili sha256=1a2b3c4d expires=2028-01-02T00:00:00 status=ok
 ```
 
 | 情况 | 输出 | 退出码 |
