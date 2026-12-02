@@ -43,6 +43,8 @@ except ImportError:  # Python < 3.11
 # credkit/errors.py 是退出码与异常的单一来源；本地保留同名别名，既有调用方不变。
 from credkit import ai_cli as cred_ai  # noqa: E402
 from credkit.config import Config  # noqa: E402
+from credkit.crypto import decrypt_cookiecloud, evp_bytes_to_key  # noqa: E402
+from credkit.http import get_json as http_get_json, post_form as http_post_form  # noqa: E402
 # credkit/paths.py 是路径与文件工具的单一来源；import 进来既供本文件使用，
 # 也让 `import cred` 的旧调用方仍能看到 cred.expand / cred.save_text 等名字。
 from credkit.paths import (  # noqa: E402
@@ -74,67 +76,10 @@ from credkit.errors import (  # noqa: E402
 
 
 # ---------- CookieCloud 解密 ----------
-
-def evp_bytes_to_key(password: bytes, salt: bytes, key_len: int = 32, iv_len: int = 16) -> tuple:
-    """OpenSSL EVP_BytesToKey(MD5)，CryptoJS 用的就是这个。"""
-    data = b""
-    prev = b""
-    while len(data) < key_len + iv_len:
-        prev = hashlib.md5(prev + password + salt).digest()
-        data += prev
-    return data[:key_len], data[key_len:key_len + iv_len]
-
-
-def decrypt_cookiecloud(encrypted_b64: str, uuid_: str, password: str) -> str:
-    try:
-        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-    except ImportError:
-        raise CredError("缺少 cryptography，执行：pip install cryptography", EXIT_CONFIG)
-
-    raw = base64.b64decode(encrypted_b64)
-    if raw[:8] != b"Salted__":
-        raise CredError("密文格式不是 Salted__，可能不是 CryptoJS 输出", EXIT_CONFIG)
-    salt = raw[8:16]
-
-    # CryptoJS: cryptKey = MD5(uuid + '-' + password).toString().substring(0, 16)
-    crypt_key = hashlib.md5((uuid_ + "-" + password).encode("utf-8")).hexdigest()[:16]
-    key, iv = evp_bytes_to_key(crypt_key.encode("utf-8"), salt)
-
-    decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
-    data = decryptor.update(raw[16:]) + decryptor.finalize()
-
-    pad = data[-1] if data else 0
-    if not 1 <= pad <= 16:
-        raise CredError("解密失败：padding 非法，uuid/password 可能不对", EXIT_CONFIG)
-    return data[:-pad].decode("utf-8")
-
+# 已迁到 credkit/crypto.py，evp_bytes_to_key / decrypt_cookiecloud 由顶部 import 复用。
 
 # ---------- HTTP ----------
-
-def http_get_json(url: str, timeout: int = 15) -> dict:
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read()
-            if resp.headers.get("Content-Encoding", "").lower() == "gzip":
-                import gzip
-
-                body = gzip.decompress(body)
-            return json.loads(body.decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise CredError("请求失败 HTTP %s：%s" % (exc.code, url), EXIT_NETWORK)
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise CredError("连不上 CookieCloud（%s）：%s" % (url, exc), EXIT_NETWORK)
-
-
-def http_post_form(url: str, data: dict, timeout: int = 15) -> dict:
-    body = urllib.parse.urlencode(data).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise CredError("通知发送失败：%s" % exc, EXIT_NETWORK)
+# 已迁到 credkit/http.py，http_get_json / http_post_form 由顶部 import 复用。
 
 
 # ---------- 站点值处理 ----------
